@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Link, useFetcher } from "react-router";
+import { Link, useFetcher, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import {
   DragDropContext,
@@ -36,10 +36,16 @@ import {
 import { getEnrollmentCountForCourse, getCourseEnrolledStudents } from "~/services/enrollmentService";
 import { calculateProgress } from "~/services/progressService";
 import { getQuizByLessonId, getBestAttempt } from "~/services/quizService";
+import {
+  getCommentCountsByLesson,
+  getUnansweredQuestions,
+} from "~/services/commentService";
+import { UserAvatar } from "~/components/user-avatar";
 import { getCurrentUserId } from "~/lib/session";
 import { getUserById } from "~/services/userService";
 import { CourseStatus, UserRole } from "~/db/schema";
 import { formatDuration, formatPrice } from "~/lib/utils";
+import { formatCommentDate } from "~/lib/comments";
 import { MonacoMarkdownEditor } from "~/components/monaco-markdown-editor";
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { Button } from "~/components/ui/button";
@@ -59,6 +65,7 @@ import {
   Eye,
   FileEdit,
   GripVertical,
+  MessageCircleQuestion,
   Pencil,
   Plus,
   Save,
@@ -185,7 +192,18 @@ export async function loader({ params, request }: Route.LoaderArgs) {
 
   const quizCount = lessonQuizzes.length;
 
-  return { course, lessonCount, enrollmentCount, students, quizCount };
+  const unansweredQuestions = getUnansweredQuestions(courseId);
+  const commentCounts = getCommentCountsByLesson(courseId);
+
+  return {
+    course,
+    lessonCount,
+    enrollmentCount,
+    students,
+    quizCount,
+    unansweredQuestions,
+    commentCounts,
+  };
 }
 
 export async function action({ params, request }: Route.ActionArgs) {
@@ -614,7 +632,12 @@ function InlineEditableModuleTitle({
   );
 }
 
-function DeleteModuleButton({ moduleId, moduleTitle }: { moduleId: number; moduleTitle: string }) {
+function commentDeletionWarning(count: number) {
+  if (count === 0) return "";
+  return ` This also deletes ${count} ${count === 1 ? "comment" : "comments"}.`;
+}
+
+function DeleteModuleButton({ moduleId, moduleTitle, commentCount }: { moduleId: number; moduleTitle: string; commentCount: number }) {
   const [confirming, setConfirming] = useState(false);
   const fetcher = useFetcher();
 
@@ -630,7 +653,9 @@ function DeleteModuleButton({ moduleId, moduleTitle }: { moduleId: number; modul
   if (confirming) {
     return (
       <div className="flex items-center gap-2">
-        <span className="text-xs text-destructive">Delete "{moduleTitle}"?</span>
+        <span className="text-xs text-destructive">
+          Delete "{moduleTitle}"?{commentDeletionWarning(commentCount)}
+        </span>
         <Button
           variant="destructive"
           size="sm"
@@ -828,7 +853,7 @@ function InlineEditableLessonTitle({
   );
 }
 
-function DeleteLessonButton({ lessonId, lessonTitle }: { lessonId: number; lessonTitle: string }) {
+function DeleteLessonButton({ lessonId, lessonTitle, commentCount }: { lessonId: number; lessonTitle: string; commentCount: number }) {
   const [confirming, setConfirming] = useState(false);
   const fetcher = useFetcher();
 
@@ -844,7 +869,9 @@ function DeleteLessonButton({ lessonId, lessonTitle }: { lessonId: number; lesso
   if (confirming) {
     return (
       <div className="flex items-center gap-2">
-        <span className="text-xs text-destructive">Delete?</span>
+        <span className="text-xs text-destructive">
+          Delete?{commentDeletionWarning(commentCount)}
+        </span>
         <Button
           variant="destructive"
           size="sm"
@@ -984,7 +1011,16 @@ function statusBadgeColor(status: string) {
 export default function InstructorCourseEditor({
   loaderData,
 }: Route.ComponentProps) {
-  const { course, lessonCount, enrollmentCount, students, quizCount } = loaderData;
+  const {
+    course,
+    lessonCount,
+    enrollmentCount,
+    students,
+    quizCount,
+    unansweredQuestions,
+    commentCounts,
+  } = loaderData;
+  const [searchParams] = useSearchParams();
   const statusFetcher = useFetcher();
   const reorderFetcher = useFetcher();
   const lessonReorderFetcher = useFetcher();
@@ -1175,7 +1211,11 @@ export default function InstructorCourseEditor({
       </div>
 
       {/* Tabs */}
-      <Tabs defaultValue="content">
+      <Tabs
+        defaultValue={
+          searchParams.get("tab") === "discussion" ? "discussion" : "content"
+        }
+      >
         <TabsList>
           <TabsTrigger value="content">
             <BookOpen className="size-4" />
@@ -1192,6 +1232,16 @@ export default function InstructorCourseEditor({
           <TabsTrigger value="students">
             <Users className="size-4" />
             Students
+          </TabsTrigger>
+          <TabsTrigger value="discussion">
+            <MessageCircleQuestion className="size-4" />
+            Discussion
+            {unansweredQuestions.length > 0 && (
+              <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
+                {unansweredQuestions.length}
+                <span className="sr-only"> unanswered</span>
+              </span>
+            )}
           </TabsTrigger>
         </TabsList>
 
@@ -1258,6 +1308,11 @@ export default function InstructorCourseEditor({
                                   <DeleteModuleButton
                                     moduleId={mod.id}
                                     moduleTitle={mod.title}
+                                    commentCount={mod.lessons.reduce(
+                                      (sum, lesson) =>
+                                        sum + (commentCounts[lesson.id] ?? 0),
+                                      0
+                                    )}
                                   />
                                 </div>
                               </CardHeader>
@@ -1340,6 +1395,7 @@ export default function InstructorCourseEditor({
                                                   <DeleteLessonButton
                                                     lessonId={lesson.id}
                                                     lessonTitle={lesson.title}
+                                                    commentCount={commentCounts[lesson.id] ?? 0}
                                                   />
                                                 </div>
                                               </li>
@@ -1651,6 +1707,57 @@ export default function InstructorCourseEditor({
               </CardContent>
             </Card>
           )}
+        </TabsContent>
+
+        {/* Discussion Tab */}
+        <TabsContent value="discussion" className="mt-6">
+          <Card>
+            <CardHeader>
+              <h2 className="text-lg font-semibold">Unanswered questions</h2>
+              <p className="text-sm text-muted-foreground">
+                Longest-waiting first. Questions leave this list once they're
+                marked as answered.
+              </p>
+            </CardHeader>
+            <CardContent>
+              {unansweredQuestions.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  No unanswered questions.
+                </p>
+              ) : (
+                <ul className="divide-y">
+                  {unansweredQuestions.map((question) => (
+                    <li key={question.id}>
+                      <Link
+                        to={`/courses/${course.slug}/lessons/${question.lessonId}?thread=${question.id}#comment-${question.id}`}
+                        className="flex gap-3 rounded-md p-3 hover:bg-muted"
+                      >
+                        <UserAvatar
+                          name={question.authorName}
+                          avatarUrl={question.authorAvatarUrl}
+                          className="shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs text-muted-foreground">
+                            <span className="font-medium text-foreground">
+                              {question.authorName}
+                            </span>{" "}
+                            in {question.lessonTitle} ·{" "}
+                            {formatCommentDate(question.createdAt)} ·{" "}
+                            {question.replyCount}{" "}
+                            {question.replyCount === 1 ? "reply" : "replies"}
+                          </p>
+                          <p className="mt-1 line-clamp-2 text-sm break-words">
+                            {question.body}
+                          </p>
+                        </div>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
     </div>

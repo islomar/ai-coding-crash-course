@@ -81,6 +81,15 @@ export function YouTubePlayer({
     durationMinutes ? durationMinutes * 60 : 0
   );
 
+  // Only the position from when the lesson was opened matters. Later values
+  // arrive whenever the page's data reloads (e.g. after posting a comment), and
+  // must not restart a video that's already playing.
+  const [initial, setInitial] = useState({ lessonId, startPosition });
+  if (initial.lessonId !== lessonId) {
+    setInitial({ lessonId, startPosition });
+  }
+  const initialPosition = initial.startPosition;
+
   const videoId = extractVideoId(videoUrl);
 
   const sendTrackingEvent = useCallback(
@@ -140,7 +149,7 @@ export function YouTubePlayer({
       player = new window.YT.Player(containerRef.current, {
         videoId,
         playerVars: {
-          start: Math.floor(startPosition),
+          start: Math.floor(initialPosition),
           enablejsapi: 1,
           rel: 0,
           modestbranding: 1,
@@ -192,7 +201,7 @@ export function YouTubePlayer({
       }
       playerRef.current = null;
     };
-  }, [videoId, startPosition, autoplay, sendTrackingEvent, startTracking, stopTracking, updateProgress]);
+  }, [videoId, initialPosition, autoplay, sendTrackingEvent, startTracking, stopTracking, updateProgress]);
 
   if (!videoId) {
     return (

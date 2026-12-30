@@ -49,6 +49,9 @@ import {
 import { cn, formatDuration } from "~/lib/utils";
 import { renderMarkdown } from "~/lib/markdown.server";
 import { YouTubePlayer } from "~/components/youtube-player";
+import { LessonDiscussion } from "~/components/lesson-discussion";
+import { THREADS_PER_PAGE } from "~/lib/comments";
+import { getDiscussionAccess, getLessonThreads } from "~/services/commentService";
 import { data, isRouteErrorResponse } from "react-router";
 import { z } from "zod";
 import { resolveCountry } from "~/lib/country.server";
@@ -98,6 +101,16 @@ function flattenCourseLessons(course: {
   }
   return flat;
 }
+
+// `comments` is how many threads to show, `thread` is one that must be included.
+const discussionSearchSchema = z.object({
+  comments: z.coerce
+    .number()
+    .int()
+    .min(THREADS_PER_PAGE)
+    .catch(THREADS_PER_PAGE),
+  thread: z.coerce.number().int().positive().nullable().catch(null),
+});
 
 export async function loader({ params, request }: Route.LoaderArgs) {
   const slug = params.slug;
@@ -176,10 +189,11 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   let pppBlocked = false;
   let pppBlockedCountry: string | null = null;
   let pppPurchaseCountry: string | null = null;
+  let currentCountry: string | null = null;
 
   if (enrolled && currentUserId) {
     const purchase = findPurchase(currentUserId, course.id);
-    const currentCountry = await resolveCountry(request);
+    currentCountry = await resolveCountry(request);
     const pppResult = checkPppAccess(
       course.price,
       course.pppEnabled,
@@ -190,6 +204,27 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     pppBlockedCountry = pppResult.blockedCountry;
     pppPurchaseCountry = pppResult.purchaseCountry;
   }
+
+  // Discussion: only sent to people allowed to take part in it
+  const discussionAccess = getDiscussionAccess(
+    currentUserId,
+    course.id,
+    currentCountry
+  );
+  const discussionSearch = discussionSearchSchema.parse(
+    Object.fromEntries(new URL(request.url).searchParams)
+  );
+  const discussion = discussionAccess.allowed
+    ? {
+        isModerator: discussionAccess.isModerator,
+        ...getLessonThreads(
+          lessonId,
+          discussionAccess,
+          discussionSearch.comments,
+          discussionSearch.thread
+        ),
+      }
+    : null;
 
   // Render lesson content from Markdown to HTML server-side
   const contentHtml = lesson.content
@@ -281,6 +316,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     pppBlocked,
     pppBlockedCountry,
     pppPurchaseCountry,
+    discussion,
   };
 }
 
@@ -382,6 +418,7 @@ export default function LessonViewer({ loaderData }: Route.ComponentProps) {
     pppBlocked,
     pppBlockedCountry,
     pppPurchaseCountry,
+    discussion,
   } = loaderData;
   const [autoplay, toggleAutoplay] = useAutoplay();
   const fetcher = useFetcher({ key: `mark-complete-${lesson.id}` });
@@ -639,6 +676,14 @@ export default function LessonViewer({ loaderData }: Route.ComponentProps) {
               </Link>
             )}
           </div>
+
+          {/* Keyed so drafts don't carry over when moving between lessons */}
+          <LessonDiscussion
+            key={lesson.id}
+            lessonId={lesson.id}
+            courseSlug={course.slug}
+            discussion={discussion}
+          />
         </div>
       </div>
     </div>

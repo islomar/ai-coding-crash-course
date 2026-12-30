@@ -2,12 +2,13 @@ import { Link } from "react-router";
 import type { Route } from "./+types/instructor";
 import { getCoursesByInstructor, getLessonCountForCourse } from "~/services/courseService";
 import { getEnrollmentCountForCourse } from "~/services/enrollmentService";
+import { getUnansweredCounts } from "~/services/commentService";
 import { getCurrentUserId } from "~/lib/session";
 import { getUserById } from "~/services/userService";
 import { Card, CardContent, CardFooter, CardHeader } from "~/components/ui/card";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
-import { AlertTriangle, BookOpen, GraduationCap, Plus, Users } from "lucide-react";
+import { AlertTriangle, BookOpen, GraduationCap, MessageCircleQuestion, Plus, Users } from "lucide-react";
 import { CourseImage } from "~/components/course-image";
 import { data, isRouteErrorResponse } from "react-router";
 import { CourseStatus, UserRole } from "~/db/schema";
@@ -38,6 +39,10 @@ export async function loader({ request }: Route.LoaderArgs) {
 
   const instructorCourses = getCoursesByInstructor(currentUserId);
 
+  const unansweredCounts = getUnansweredCounts(
+    instructorCourses.map((course) => course.id)
+  );
+
   const coursesWithStats = instructorCourses.map((course) => {
     const lessonCount = getLessonCountForCourse(course.id);
     const enrollmentCount = getEnrollmentCountForCourse(course.id);
@@ -51,6 +56,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       coverImageUrl: course.coverImageUrl,
       lessonCount,
       enrollmentCount,
+      unansweredCount: unansweredCounts.get(course.id) ?? 0,
       createdAt: course.createdAt,
       updatedAt: course.updatedAt,
     };
@@ -205,6 +211,16 @@ export default function InstructorDashboard({
                     </span>
                   </div>
                 </div>
+                {course.unansweredCount > 0 && (
+                  <Link
+                    to={`/instructor/${course.id}?tab=discussion`}
+                    className="mt-3 flex items-center gap-1.5 text-sm font-medium text-amber-700 hover:underline dark:text-amber-400"
+                  >
+                    <MessageCircleQuestion className="size-4" />
+                    {course.unansweredCount} unanswered{" "}
+                    {course.unansweredCount === 1 ? "question" : "questions"}
+                  </Link>
+                )}
               </CardContent>
               <CardFooter>
                 <Link to={`/instructor/${course.id}`} className="w-full">

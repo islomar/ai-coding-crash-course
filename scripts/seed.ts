@@ -45,6 +45,7 @@ async function seed() {
 
   // Drop and recreate tables for a clean seed
   sqlite.exec(`
+    DROP TABLE IF EXISTS lesson_comments;
     DROP TABLE IF EXISTS course_ratings;
     DROP TABLE IF EXISTS video_watch_events;
     DROP TABLE IF EXISTS quiz_answers;
@@ -1457,6 +1458,64 @@ You've completed the Building REST APIs course. You now have the skills to build
 
   console.log("Created 6 course ratings.");
 
+  // ─── Lesson Comments ───
+  // One lesson with an answered question, a plain comment, and an open question,
+  // plus an open question in course 2.
+
+  const [answeredQuestion] = db
+    .insert(schema.lessonComments)
+    .values({
+      lessonId: course1LessonIds[0],
+      userId: students[0].id,
+      body: "Do I need to know JavaScript well before starting this course?",
+      isQuestion: true,
+      answeredAt: daysAgo(30),
+      createdAt: daysAgo(31),
+    })
+    .returning()
+    .all();
+
+  db.insert(schema.lessonComments)
+    .values([
+      {
+        lessonId: course1LessonIds[0],
+        userId: students[1].id,
+        parentId: answeredQuestion.id,
+        body: "I only knew the basics and got on fine.",
+        createdAt: daysAgo(31),
+      },
+      {
+        lessonId: course1LessonIds[0],
+        userId: instructor1.id,
+        parentId: answeredQuestion.id,
+        body: "The basics are enough: variables, functions, arrays and objects.\nWe cover everything else as we go.",
+        createdAt: daysAgo(30),
+      },
+      {
+        lessonId: course1LessonIds[0],
+        userId: students[2].id,
+        body: "Great introduction, looking forward to the rest!",
+        createdAt: daysAgo(20),
+      },
+      {
+        lessonId: course1LessonIds[0],
+        userId: students[4].id,
+        body: "Which editor extensions do you recommend for following along?",
+        isQuestion: true,
+        createdAt: daysAgo(4),
+      },
+      {
+        lessonId: course2LessonIds[0],
+        userId: students[3].id,
+        body: "Does this course work with the latest Node.js version?",
+        isQuestion: true,
+        createdAt: daysAgo(10),
+      },
+    ])
+    .run();
+
+  console.log("Created 6 lesson comments.");
+
   // ─── Lesson Progress ───
 
   // Helper to mark lessons as complete
@@ -1790,6 +1849,7 @@ You've completed the Building REST APIs course. You now have the skills to build
   console.log("  Quizzes: 3");
   console.log("  Enrollments: 7");
   console.log("  Course ratings: 6");
+  console.log("  Lesson comments: 6");
   console.log("  Purchases: 6 (5 individual + 1 team)");
   console.log("  Teams: 1 (with 5 coupons)");
 }

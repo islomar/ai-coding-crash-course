@@ -3,7 +3,9 @@ import {
   text,
   integer,
   real,
+  index,
   uniqueIndex,
+  type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
 
 export enum UserRole {
@@ -287,3 +289,38 @@ export const videoWatchEvents = sqliteTable("video_watch_events", {
     .notNull()
     .$defaultFn(() => new Date().toISOString()),
 });
+
+// Discussion on a lesson. Threads are one level deep: a top-level comment has a
+// null parentId, and a reply points at a top-level comment. Enforced in
+// commentService, along with who may read and write.
+export const lessonComments = sqliteTable(
+  "lesson_comments",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    lessonId: integer("lesson_id")
+      .notNull()
+      .references(() => lessons.id),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id),
+    parentId: integer("parent_id").references(
+      (): AnySQLiteColumn => lessonComments.id
+    ),
+    // Plain text. Emptied when the comment becomes a deleted placeholder.
+    body: text("body").notNull(),
+    // Only meaningful on top-level comments.
+    isQuestion: integer("is_question", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    answeredAt: text("answered_at"),
+    editedAt: text("edited_at"),
+    deletedAt: text("deleted_at"),
+    createdAt: text("created_at")
+      .notNull()
+      .$defaultFn(() => new Date().toISOString()),
+  },
+  (table) => [
+    index("lesson_comments_lesson_idx").on(table.lessonId),
+    index("lesson_comments_parent_idx").on(table.parentId),
+  ]
+);
